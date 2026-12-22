@@ -17,7 +17,7 @@ from PIL import Image
 from plugins.functions.ran_text import random_char
 from plugins.functions.safety import CANCELLED, is_public_url, run_command, safe_filename, task_key
 
-cookies_file = 'cookies.txt'
+from plugins.cookies import COOKIES_FILE as cookies_file
 
 
 logging.basicConfig(
