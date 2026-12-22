@@ -25,8 +25,14 @@ def is_netscape_cookies(path):
     return False
 
 
-@Client.on_message(owner & filters.command("addcookie"))
+@Client.on_message(owner & filters.command("addcookie"), group=-1)
 async def add_cookie(client, message):
+    await save_cookie(message)
+    # Stop the reply-to-media caption handler from answering too.
+    message.stop_propagation()
+
+
+async def save_cookie(message):
     source = message if message.document else message.reply_to_message
     document = source.document if source else None
     if not document:
@@ -59,15 +65,30 @@ async def add_cookie(client, message):
         logger.warning("Could not delete the cookies message")
 
 
-@Client.on_message(owner & filters.command("delcookie"))
+@Client.on_message(owner & filters.command("delcookie"), group=-1)
 async def delete_cookie(client, message):
     if os.path.exists(COOKIES_FILE):
         os.remove(COOKIES_FILE)
-        return await message.reply_text("Cookies deleted.", quote=True)
-    await message.reply_text("No cookies saved.", quote=True)
+        await message.reply_text("Cookies deleted.", quote=True)
+    else:
+        await message.reply_text("No cookies saved.", quote=True)
+    message.stop_propagation()
 
 
-@Client.on_message(owner & filters.command("mycookie"))
+@Client.on_message(owner & filters.command("mycookie"), group=-1)
 async def my_cookie(client, message):
     status = "saved ✅" if os.path.exists(COOKIES_FILE) else "not saved ❌"
     await message.reply_text(f"Cookies: {status}", quote=True)
+    message.stop_propagation()
+
+
+@Client.on_message(
+    filters.private & ~filters.user(Config.OWNER_ID)
+    & filters.command(["addcookie", "delcookie", "mycookie"]),
+    group=-1,
+)
+async def not_owner(client, message):
+    await message.reply_text(
+        f"Only the owner can use this. Your ID: `{message.from_user.id}`", quote=True
+    )
+    message.stop_propagation()
