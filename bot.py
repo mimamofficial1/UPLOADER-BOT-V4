@@ -2,19 +2,45 @@
 # [⚠️ Do not change this repo link ⚠️] :- https://github.com/LISA-KOREA/UPLOADER-BOT-V4
 
 import os
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from plugins.config import Config
 from pyrogram import Client
 import logging
 
 logging.basicConfig(
-    level=logging.DEBUG, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+    level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 )
 logger = logging.getLogger(__name__)
 logging.getLogger('pymongo').setLevel(logging.WARNING)
 logging.getLogger("aiosqlite").setLevel(logging.WARNING)
 logging.getLogger("requests_cache").setLevel(logging.WARNING)
 
+class HealthHandler(BaseHTTPRequestHandler):
+    """Answers the health checks of Koyeb, Render and Railway."""
+
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"OK")
+
+    do_HEAD = do_GET
+
+    def log_message(self, *args):
+        pass
+
+
+def start_health_server():
+    port = int(os.environ.get("PORT") or 8000)
+    server = ThreadingHTTPServer(("0.0.0.0", port), HealthHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+
 if __name__ == "__main__":
+    missing = [n for n in ("BOT_TOKEN", "API_ID", "API_HASH", "DATABASE_URL", "OWNER_ID") if not getattr(Config, n)]
+    if missing:
+        raise SystemExit("Missing variables: " + ", ".join(missing))
+    start_health_server()
 
     # 🚨 SECURITY WARNING SECTION 🚨
     print("\n" + "=" * 60)
@@ -39,6 +65,7 @@ if __name__ == "__main__":
         api_id=Config.API_ID,
         api_hash=Config.API_HASH,
         sleep_threshold=300,
+        workers=32,
         plugins=plugins
     )
 
