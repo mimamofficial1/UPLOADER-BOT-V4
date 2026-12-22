@@ -6,9 +6,10 @@ from plugins.dl_button import ddl_call_back
 from plugins.button import youtube_dl_call_back
 from plugins.settings.settings import OpenSettings
 from plugins.script import Translation
-from pyrogram import Client, types
+from pyrogram import Client, types, filters
 from pyrogram import enums
-from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton, LinkPreviewOptions
+from plugins.functions.forcesub import handle_force_subscribe
 from plugins.database.database import db
 import logging
 logging.basicConfig(level=logging.DEBUG,
@@ -17,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 
-@Client.on_callback_query()
+@Client.on_callback_query(~filters.regex(r"^cancel_download"))
 async def button(bot, update):
     if update.data == "home":
         await update.message.edit(
@@ -36,45 +37,14 @@ async def button(bot, update):
             link_preview_options=LinkPreviewOptions(is_disabled=True),
         )
     elif "refreshForceSub" in update.data:
-        if Config.UPDATES_CHANNEL:
-            if str(Config.UPDATES_CHANNEL).startswith("-100"):
-                channel_chat_id = int(Config.UPDATES_CHANNEL)
-            else:
-                channel_chat_id = Config.UPDATES_CHANNEL
-            try:
-                user = await bot.get_chat_member(channel_chat_id, update.message.chat.id)
-                if user.status == "kicked":
-                    await update.message.edit(
-                        text="Sorry Sir, You are Banned. Contact My [Support Group](https://t.me/NT_BOTS_SUPPORT)",
-                        disable_web_page_preview=True
-                    )
-                    return
-            except UserNotParticipant:
-                chat_id = channel_chat_id
-                await update.message.edit(
-                    text="**I like Your Smartness But Don't Be Oversmart! 😑**\n\n",
-                    reply_markup=InlineKeyboardMarkup(
-                        [
-                            [
-                                InlineKeyboardButton("🤖 Join Updates Channel", url=invite_link.invite_link, style=enums.ButtonStyle.PRIMARY)
-                            ],
-                            [
-                                InlineKeyboardButton("🔄 Refresh 🔄", callback_data="refreshForceSub", style=enums.ButtonStyle.SUCCESS)
-                            ]
-                        ]
-                    )
-                )
-                return
-            except Exception:
-                await update.message.edit(
-                    text="Something Went Wrong. Contact My [Support Group](https://t.me/NT_BOTS_SUPPORT)",
-                    link_preview_options=LinkPreviewOptions(is_disabled=True)
-                )
-                return
-        await update.message.edit(
-            text=Translation.START_TEXT.format(update.from_user.mention),
-            reply_markup=Translation.START_BUTTONS,
-        )
+        await update.answer()
+        await update.message.delete()
+        if await handle_force_subscribe(bot, update) != 400:
+            await bot.send_message(
+                update.from_user.id,
+                Translation.START_TEXT.format(update.from_user.mention),
+                reply_markup=Translation.START_BUTTONS,
+            )
     elif update.data == "OpenSettings":
         await update.answer()
         await OpenSettings(update.message)

@@ -7,7 +7,7 @@ import shutil
 import time
 from datetime import datetime
 from pyrogram import enums
-from pyrogram.types import InputMediaPhoto
+from pyrogram.types import InputMediaPhoto, InlineKeyboardMarkup, InlineKeyboardButton
 from plugins.config import Config
 from plugins.script import Translation
 from plugins.thumbnail import *
@@ -15,6 +15,7 @@ from plugins.functions.display_progress import progress_for_pyrogram, humanbytes
 from plugins.database.database import db
 from PIL import Image
 from plugins.functions.ran_text import random_char
+from plugins.functions.safety import CANCELLED, is_public_url, run_command, safe_filename, task_key
 
 cookies_file = 'cookies.txt'
 
@@ -82,8 +83,22 @@ async def youtube_dl_call_back(bot, update):
                 l = entity.length
                 youtube_dl_url = youtube_dl_url[o:o + l]
 
+    youtube_dl_url = youtube_dl_url.strip()
+    custom_file_name = safe_filename(custom_file_name, f"video.{youtube_dl_ext}")
+    if not os.path.splitext(custom_file_name)[1]:
+        custom_file_name = f"{custom_file_name}.{youtube_dl_ext}"
+    if not await is_public_url(youtube_dl_url):
+        await update.message.edit_caption(caption="Invalid or unsupported URL.")
+        return False
+
+    key = task_key(update.message)
+    CANCELLED.discard(key)
+    cancel_markup = InlineKeyboardMarkup(
+        [[InlineKeyboardButton("⛔ Cancel", callback_data=f"cancel_download+{key}")]]
+    )
     await update.message.edit_caption(
-        caption=Translation.DOWNLOAD_START.format(custom_file_name)
+        caption=Translation.DOWNLOAD_START.format(custom_file_name),
+        reply_markup=cancel_markup
     )
 
     description = Translation.CUSTOM_CAPTION_UL_FILE
@@ -106,7 +121,6 @@ async def youtube_dl_call_back(bot, update):
             "--extract-audio",
             "--js-runtimes", "deno",
             "--remote-components", "ejs:github",
-            "--cookies", cookies_file,
             "--audio-format", youtube_dl_ext,
             "--audio-quality", youtube_dl_format,
             youtube_dl_url,
@@ -122,7 +136,6 @@ async def youtube_dl_call_back(bot, update):
             "--remote-components", "ejs:github",
             "-f", f"{youtube_dl_format}/bestvideo+bestaudio/best",
             "--hls-prefer-ffmpeg",
-            "--cookies", cookies_file,
             youtube_dl_url,
             "-o", download_directory
         ]
@@ -135,27 +148,25 @@ async def youtube_dl_call_back(bot, update):
         command_to_exec.extend(["--password", youtube_dl_password])
 
     command_to_exec.append("--no-warnings")
+    if os.path.exists(cookies_file):
+        command_to_exec.extend(["--cookies", cookies_file])
 
-    logger.info(command_to_exec)
     start = datetime.now()
 
-    process = await asyncio.create_subprocess_exec(
-        *command_to_exec,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
+    code, t_response, e_response = await run_command(
+        command_to_exec, key, Config.PROCESS_MAX_TIMEOUT
     )
 
-    stdout, stderr = await process.communicate()
-    e_response = stderr.decode().strip()
-    t_response = stdout.decode().strip()
-    logger.info(e_response)
-    logger.info(t_response)
+    if key in CANCELLED:
+        CANCELLED.discard(key)
+        shutil.rmtree(tmp_directory_for_each_user, ignore_errors=True)
+        await update.message.edit_caption(caption="Cancelled.")
+        return False
 
-    if process.returncode != 0:
-        logger.error(f"yt-dlp command failed with return code {process.returncode}")
-        await update.message.edit_caption(
-            caption=f"Error: {e_response}"
-        )
+    if code != 0:
+        logger.error("yt-dlp failed: %s", e_response[-500:])
+        shutil.rmtree(tmp_directory_for_each_user, ignore_errors=True)
+        await update.message.edit_caption(caption=f"Error: {e_response[-1500:]}")
         return False
 
     ad_string_to_replace = "**Invalid link !**"
@@ -286,6 +297,12 @@ async def youtube_dl_call_back(bot, update):
         await update.message.edit_caption(
             caption=f"Upload Error: {e}"
         )
+
+    if key in CANCELLED:
+        CANCELLED.discard(key)
+        shutil.rmtree(tmp_directory_for_each_user, ignore_errors=True)
+        await update.message.edit_caption(caption="Cancelled.")
+        return False
 
     end_two = datetime.now()
     time_taken_for_upload = (end_two - end_one).seconds

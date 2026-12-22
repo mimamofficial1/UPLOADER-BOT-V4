@@ -16,6 +16,7 @@ from pyrogram import filters
 from pyrogram import enums
 from pyrogram import Client
 from plugins.peerfix import ensure_peer
+from plugins.functions.safety import is_public_url, run_command
 from plugins.functions.verify import verify_user, check_token, check_verification, get_token
 from plugins.functions.forcesub import handle_force_subscribe
 from plugins.functions.display_progress import humanbytes
@@ -36,7 +37,7 @@ cookies_file = 'cookies.txt'
 @Client.on_message(filters.private & filters.regex(pattern=".*http.*"))
 async def echo(bot, update):
     if update.from_user.id != Config.OWNER_ID:  
-        if not await check_verification(bot, update.from_user.id) and Config.TRUE_OR_FALSE:
+        if Config.TRUE_OR_FALSE and not await check_verification(bot, update.from_user.id):
             button = [[
                 InlineKeyboardButton("✓⃝ Vᴇʀɪꜰʏ ✓⃝", url=await get_token(bot, update.from_user.id, f"https://telegram.me/{Config.BOT_USERNAME}?start="), style=enums.ButtonStyle.SUCCESS)
                 ],[
@@ -79,7 +80,6 @@ async def echo(bot, update):
     youtube_dl_password = None
     file_name = None
 
-    print(url)
     if "|" in url:
         url_parts = url.split("|")
         if len(url_parts) == 2:
@@ -118,6 +118,11 @@ async def echo(bot, update):
                 l = entity.length
                 url = url[o:o + l]
 
+    url = (url or "").strip()
+    if not await is_public_url(url):
+        await update.reply_text("Invalid or unsupported URL. Send a public http/https link.", quote=True)
+        return
+
     use_cookies = os.path.exists(cookies_file)
     if Config.HTTP_PROXY != "":
         command_to_exec = [
@@ -153,7 +158,6 @@ async def echo(bot, update):
     if youtube_dl_password is not None:
         command_to_exec.append("--password")
         command_to_exec.append(youtube_dl_password)
-    logger.info(command_to_exec)
     chk = await bot.send_message(
             chat_id=update.chat.id,
             text=f'Pʀᴏᴄᴇssɪɴɢ ʏᴏᴜʀ ʟɪɴᴋ ⌛',
@@ -161,31 +165,22 @@ async def echo(bot, update):
             reply_to_message_id=update.id,
             parse_mode=enums.ParseMode.HTML
           )
-    process = await asyncio.create_subprocess_exec(
-        *command_to_exec,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    # Wait for the subprocess to finish
-    stdout, stderr = await process.communicate()
-    e_response = stderr.decode().strip()
-    logger.info(e_response)
-    t_response = stdout.decode().strip()
-    if e_response and "nonnumeric port" not in e_response:
-        # logger.warn("Status : FAIL", exc.returncode, exc.output)
-        error_message = e_response.replace("please report this issue on https://yt-dl.org/bug . Make sure you are using the latest version; see  https://yt-dl.org/update  on how to update. Be sure to call youtube-dl with the --verbose flag and include its complete output.", "")
-        if "This video is only available for registered users." in error_message:
-            error_message += Translation.SET_CUSTOM_USERNAME_PASSWORD
-        await chk.delete()
-        
-        time.sleep(10)
-        await bot.send_message(
-            chat_id=update.chat.id,
-            text=Translation.NO_VOID_FORMAT_FOUND.format(str(error_message)),
-            reply_to_message_id=update.id,
-            link_preview_options=LinkPreviewOptions(is_disabled=True)
-        )
-        return False
+    code, t_response, e_response = await run_command(command_to_exec, timeout=300)
+    is_file_link = bool(os.path.splitext(urllib.parse.urlparse(url).path)[1])
+    if code != 0:
+        logger.warning("yt-dlp probe failed: %s", e_response[-500:])
+        if not is_file_link:
+            if "This video is only available for registered users." in e_response:
+                e_response += Translation.SET_CUSTOM_USERNAME_PASSWORD
+            await chk.delete()
+            await bot.send_message(
+                chat_id=update.chat.id,
+                text=Translation.NO_VOID_FORMAT_FOUND.format(e_response[-1500:]),
+                reply_to_message_id=update.id,
+                link_preview_options=LinkPreviewOptions(is_disabled=True)
+            )
+            return False
+        t_response = ""  # fall back to a plain direct download
     if t_response:
         x_reponse = t_response
         if "\n" in x_reponse:

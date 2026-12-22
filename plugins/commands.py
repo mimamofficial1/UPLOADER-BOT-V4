@@ -12,6 +12,7 @@ from plugins.config import Config
 from pyrogram import enums
 from plugins.script import Translation
 from plugins.database.add import AddUser
+from plugins.functions.safety import CANCELLED, PROCESSES, kill_process
 from plugins.database.database import db
 from pyrogram.errors import MessageNotModified
 from pyrogram import Client, filters, types, errors
@@ -112,15 +113,17 @@ async def add_caption_help(bot, update):
     )
 
 
-@Client.on_callback_query(filters.regex('^cancel_download\+'))
-async def cancel_cb(c, m):
-    await m.answer()
-    await m.message.edit(text="Trying to Cancel")
-    id = m.data.split("+", 1)[1]
-    if id not in Config.DOWNLOAD_LOCATION:
-        await m.message.edit("This process already cancelled reason may be bot restarted")
-        return
-    Config.DOWNLOAD_LOCATION.remove(id)
+@Client.on_callback_query(filters.regex(r"^cancel_download\+"))
+async def cancel_cb(c, query):
+    key = query.data.split("+", 1)[1]
+    # Keys start with the chat id, so only that chat can cancel its task.
+    if not key.startswith(f"{query.message.chat.id}_"):
+        return await query.answer("Not allowed", show_alert=True)
+    CANCELLED.add(key)
+    process = PROCESSES.get(key)
+    if process:
+        kill_process(process)
+    await query.answer("Cancelling...")
 
 
 @Client.on_message(filters.private & filters.command("info", [".", "/"]))

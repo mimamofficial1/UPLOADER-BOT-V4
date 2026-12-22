@@ -13,6 +13,10 @@ from plugins.config import Config
 from plugins.script import Translation
 from plugins.thumbnail import *
 from plugins.database.database import db
+from plugins.functions.safety import CANCELLED, is_public_url, safe_filename, task_key
+from plugins.functions.ran_text import random_char
+from urllib.parse import urljoin, urlparse, unquote
+from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 from plugins.functions.display_progress import progress_for_pyrogram, humanbytes, TimeFormatter
 from hachoir.metadata import extractMetadata
 from hachoir.parser import createParser
@@ -28,7 +32,6 @@ logging.getLogger("pyrogram").setLevel(logging.WARNING)
 
 
 async def ddl_call_back(bot, update):
-    logger.info(update)
     cb_data = update.data
     tg_send_type, youtube_dl_format, youtube_dl_ext = cb_data.split("=")
 
@@ -65,16 +68,23 @@ async def ddl_call_back(bot, update):
                 l = entity.length
                 youtube_dl_url = youtube_dl_url[o:o + l]
 
+    youtube_dl_url = youtube_dl_url.strip()
+    if custom_file_name == os.path.basename(youtube_dl_url):
+        custom_file_name = unquote(os.path.basename(urlparse(youtube_dl_url).path))
+    custom_file_name = safe_filename(custom_file_name)
+    key = task_key(update.message)
+    CANCELLED.discard(key)
+
     description = Translation.CUSTOM_CAPTION_UL_FILE
     start = datetime.now()
 
     await update.message.edit_caption(
-        caption=Translation.DOWNLOAD_START,
+        caption=Translation.DOWNLOAD_START.format(custom_file_name),
         parse_mode=enums.ParseMode.HTML
     )
 
     tmp_directory_for_each_user = os.path.join(
-        Config.DOWNLOAD_LOCATION, str(update.from_user.id)
+        Config.DOWNLOAD_LOCATION, f"{update.from_user.id}{random_char(5)}"
     )
     os.makedirs(tmp_directory_for_each_user, exist_ok=True)
 
@@ -93,6 +103,7 @@ async def ddl_call_back(bot, update):
                 c_time
             )
         except asyncio.TimeoutError:
+            shutil.rmtree(tmp_directory_for_each_user, ignore_errors=True)
             await bot.edit_message_text(
                 text=Translation.SLOW_URL_DECED,
                 chat_id=update.message.chat.id,
@@ -101,6 +112,11 @@ async def ddl_call_back(bot, update):
             return False
         except Exception as e:
             logger.error(f"Download failed: {e}")
+            shutil.rmtree(tmp_directory_for_each_user, ignore_errors=True)
+            if key in CANCELLED:
+                CANCELLED.discard(key)
+                await update.message.edit_caption(caption="Cancelled.")
+                return False
             await update.message.edit_caption(
                 caption=f"Download Error: {e}",
                 parse_mode=enums.ParseMode.HTML
@@ -228,12 +244,17 @@ async def ddl_call_back(bot, update):
             parse_mode=enums.ParseMode.HTML
         )
 
+    if key in CANCELLED:
+        CANCELLED.discard(key)
+        shutil.rmtree(tmp_directory_for_each_user, ignore_errors=True)
+        await update.message.edit_caption(caption="Cancelled.")
+        return False
+
     end_two = datetime.now()
     time_taken_for_upload = (end_two - end_one).seconds
 
     try:
-        if os.path.exists(download_directory):
-            os.remove(download_directory)
+        shutil.rmtree(tmp_directory_for_each_user, ignore_errors=True)
     except Exception as e:
         logger.error(f"Error removing downloaded file: {e}")
 
@@ -254,8 +275,25 @@ async def ddl_call_back(bot, update):
 async def download_coroutine(bot, session, url, file_name, chat_id, message_id, start):
     downloaded = 0
     display_message = ""
+    key = f"{chat_id}_{message_id}"
+    cancel_markup = InlineKeyboardMarkup(
+        [[InlineKeyboardButton("⛔ Cancel", callback_data=f"cancel_download+{key}")]]
+    )
 
-    async with session.get(url, timeout=Config.PROCESS_MAX_TIMEOUT) as response:
+    # Follow redirects by hand so that every target is checked.
+    for _ in range(6):
+        if not await is_public_url(url):
+            raise ValueError("URL is not a public http/https address")
+        async with session.get(url, allow_redirects=False) as probe:
+            location = probe.headers.get("Location")
+            if probe.status not in (301, 302, 303, 307, 308) or not location:
+                break
+            url = urljoin(url, location)
+    else:
+        raise ValueError("Too many redirects")
+
+    async with session.get(url, timeout=Config.PROCESS_MAX_TIMEOUT, allow_redirects=False) as response:
+        response.raise_for_status()
         content_length = response.headers.get("Content-Length")
         if content_length is None:
             total_length = 0
@@ -276,7 +314,11 @@ File Size: {}""".format(url, humanbytes(total_length) if total_length else "Unkn
 
         with open(file_name, "wb") as f_handle:
             while True:
-                chunk = await response.content.read(Config.CHUNK_SIZE)
+                if key in CANCELLED:
+                    raise RuntimeError("Cancelled")
+                chunk = await response.content.read(max(Config.CHUNK_SIZE, 1) * 1024)
+                if downloaded > Config.TG_MAX_FILE_SIZE:
+                    raise ValueError("File is larger than the 2GB limit")
                 if not chunk:
                     break
                 f_handle.write(chunk)
@@ -307,7 +349,8 @@ ETA: {}""".format(
                             await bot.edit_message_text(
                                 chat_id,
                                 message_id,
-                                text=current_message
+                                text=current_message,
+                                reply_markup=cancel_markup
                             )
                             display_message = current_message
                     except Exception as e:
