@@ -5,7 +5,9 @@ logging.basicConfig(level=logging.DEBUG,
 logger = logging.getLogger(__name__)
 
 import os
+import time
 import requests
+from plugins.functions.display_progress import humanbytes
 
 def DetectFileSize(url):
     r = requests.get(url, allow_redirects=True, stream=True)

@@ -4,14 +4,18 @@ import time
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 from plugins.script import Translation
 from pyrogram import enums 
+from plugins.functions.safety import CANCELLED, task_key
 
 
 
 
 async def progress_for_pyrogram(current, total, ud_type, message, start):
+    key = task_key(message)
+    if key in CANCELLED:
+        message._client.stop_transmission()
     now = time.time()
     diff = now - start
-    if round(diff % 10.00) == 0 or current == total:
+    if total and diff > 0 and (round(diff % 10.00) == 0 or current == total):
         percentage = current * 100 / total
         speed = current / diff
         elapsed_time = round(diff) * 1000
@@ -43,7 +47,7 @@ async def progress_for_pyrogram(current, total, ud_type, message, start):
                 reply_markup=InlineKeyboardMarkup(
                     [
                         [ 
-                        InlineKeyboardButton('⛔ Cancel', callback_data=f"cancel_download+{id}", style=enums.ButtonStyle.DANGER)
+                        InlineKeyboardButton('⛔ Cancel', callback_data=f"cancel_download+{key}", style=enums.ButtonStyle.DANGER)
                        ]
                    ]
                  )
