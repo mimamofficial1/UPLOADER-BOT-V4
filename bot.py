@@ -6,6 +6,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from plugins.config import Config
 from pyrogram import Client
+from plugins import premium
 import logging
 
 logging.basicConfig(
@@ -66,8 +67,27 @@ if __name__ == "__main__":
         api_hash=Config.API_HASH,
         sleep_threshold=300,
         workers=32,
+        # More parallel chunks per file for faster uploads/downloads.
+        max_concurrent_transmissions=int(os.environ.get("MAX_CONCURRENT_TRANSMISSIONS", 12)),
         plugins=plugins
     )
 
-    print("🎊 I AM ALIVE 🎊  • Support @NT_BOTS_SUPPORT")
-    Client.run()
+    async def _boot(app):
+        await premium.start()
+        print("🎊 I AM ALIVE 🎊  • Support @NT_BOTS_SUPPORT")
+
+    async def _shutdown(app):
+        await premium.stop()
+
+    import asyncio
+
+    async def main():
+        await Client.start()
+        await _boot(Client)
+        try:
+            await asyncio.Event().wait()
+        finally:
+            await _shutdown(Client)
+            await Client.stop()
+
+    asyncio.run(main())
