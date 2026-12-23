@@ -11,6 +11,7 @@ from pyrogram import enums
 from pyrogram.types import InputMediaPhoto
 
 from plugins.config import Config
+from plugins import premium
 from plugins.database.database import db
 from plugins.functions.display_progress import progress_for_pyrogram, humanbytes
 from plugins.functions.safety import CANCELLED, run_command, safe_filename
@@ -126,6 +127,9 @@ async def send_one(bot, update, path, caption, send_type, options, start):
     """Upload one file as audio, video note, video or document."""
     status = update.message
     extension = os.path.splitext(path)[1].lower()
+    size = os.path.getsize(path)
+    # Premium configured -> every upload goes through it, not just oversized ones.
+    oversized = premium.available() or size > Config.BOT_API_FILE_SIZE
     common = dict(
         protect_content=bool(options.get("no_forward")),
         progress=progress_for_pyrogram,
@@ -143,21 +147,38 @@ async def send_one(bot, update, path, caption, send_type, options, start):
 
     if send_type == "vm":
         thumb = await Gthumb02(bot, update, duration, path)
+        if oversized:
+            return await premium.send_large(
+                bot, status.chat.id, "video_note", path,
+                duration=duration, length=width, thumb=thumb, **common)
         return await status.reply_video_note(
             video_note=path, duration=duration, length=width, thumb=thumb, **common)
     if send_type == "audio" or extension in AUDIO_EXT and send_type == "auto":
         thumb = await Gthumb01(bot, update)
         text.pop("show_caption_above_media")
+        if oversized:
+            return await premium.send_large(
+                bot, status.chat.id, "audio", path,
+                duration=duration, thumb=thumb, **text, **common)
         return await status.reply_audio(
             audio=path, duration=duration, thumb=thumb, **text, **common)
     if options.get("upload_as_doc") and extension in VIDEO_EXT:
         thumb = await Gthumb02(bot, update, duration, path)
+        if oversized:
+            return await premium.send_large(
+                bot, status.chat.id, "video", path,
+                duration=duration, width=width, height=height,
+                supports_streaming=True, thumb=thumb,
+                has_spoiler=bool(options.get("spoiler")), **text, **common)
         return await status.reply_video(
             video=path, duration=duration, width=width, height=height,
             supports_streaming=True, thumb=thumb,
             has_spoiler=bool(options.get("spoiler")), **text, **common)
     thumb = await Gthumb01(bot, update)
     text.pop("show_caption_above_media")
+    if oversized:
+        return await premium.send_large(
+            bot, status.chat.id, "document", path, thumb=thumb, **text, **common)
     return await status.reply_document(document=path, thumb=thumb, **text, **common)
 
 

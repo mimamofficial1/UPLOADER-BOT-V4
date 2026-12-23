@@ -42,7 +42,9 @@ def build_name(title, streams, extension, height=None, source="WEB", language=No
     height = height or (videos[0].get("height") if videos else None)
     if height and not re.search(rf"\b{height}p\b", title):
         parts.append(f"{height}p")
-    parts += [source, "WEB.DL"]
+    if source and source.upper() != "WEB":  # avoid WEB.WEB.DL when source is already "WEB"
+        parts.append(source)
+    parts.append("WEB.DL")
 
     languages = [LANGUAGES.get((a.get("tags") or {}).get("language", "").split("-")[0])
                  for a in audios]
