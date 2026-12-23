@@ -1,18 +1,23 @@
 """Quality selector: pick video, audio and subtitle tracks, then download."""
 import html
+import json
 import logging
 import os
+import shlex
 import shutil
 
 from pyrogram import Client, enums, errors, filters
-from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from pyrogram.types import CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
 
 from plugins.config import Config
 from plugins.cookies import COOKIES_FILE
 from plugins.functions.display_progress import humanbytes
 from plugins.functions.pipeline import deliver
 from plugins.functions.ran_text import random_char
-from plugins.functions.safety import CANCELLED, run_command, safe_filename, task_key
+from plugins.functions.forcesub import handle_force_subscribe
+from plugins.functions.safety import CANCELLED, is_public_url, run_command, safe_filename, task_key
+from plugins.functions.verify import check_verification
+from plugins.database.add import AddUser
 from plugins.settings.settings import OpenSettings
 
 logger = logging.getLogger(__name__)
@@ -81,19 +86,28 @@ def keyboard(menu):
         for fmt in menu["videos"]:
             heights[fmt["height"]] = heights.get(fmt["height"], 0) + 1
         picked = {menu["videos"][i]["height"] for i in menu["v"]}
-        rows = grid([button(f"{'✅' if h in picked else '🎞'} {h}p · {n}", f"s:view:{h}")
-                     for h, n in heights.items()])
+        chosen = {h: sum(menu["videos"][i]["height"] == h for i in menu["v"]) for h in heights}
+        rows = grid([button(f"✅ {h}p · {chosen[h]}/{n}" if h in picked else f"🎞 {h}p · {n}",
+                            f"s:view:{h}") for h, n in heights.items()])
         extra = []
         if menu["audios"]:
-            extra.append(button(f"🎧 Audio · {len(menu['audios'])}", "s:view:a"))
+            total = len(menu["audios"])
+            label = f"✅ Audio · {len(menu['a'])}/{total}" if menu["a"] else f"🎧 Audio · {total}"
+            extra.append(button(label, "s:view:a"))
         if menu["subs"]:
             extra.append(button(f"💬 Subtitles · {len(menu['subs'])}", "s:view:t"))
         if extra:
             rows.append(extra)
-        rows.append([button("⭐ Best of each", "s:best"), button("☑️ Select all", "s:all")])
+        clear = menu["v"] or menu["a"] or menu["t"]
+        rows.append([button("⭐ Best of each", "s:best"),
+                     button("🚫 Clear", "s:clear") if clear else button("☑️ Select all", "s:all")])
         rows.append([button("❌ Cancel", "s:close", RED), button("⬇️ Download", "s:go", BLUE)])
         rows.append([button("⚙️ Settings", "s:settings", BLUE)])
-        rows.append([button("📋 Get Full EXT", "s:ext", BLUE)])
+        if menu.get("more"):
+            rows.append([button("📋 Command", "s:command", BLUE), button("🏷 Title", "s:title", BLUE),
+                         button("🖼 Cover", "s:cover", BLUE), button("▴", "s:more", BLUE)])
+        else:
+            rows.append([button("📋 Get Full EXT ▾", "s:more", BLUE)])
         return InlineKeyboardMarkup(rows)
 
     if view == "a":
@@ -109,6 +123,14 @@ def keyboard(menu):
     return InlineKeyboardMarkup(rows)
 
 
+def full_command(menu):
+    """The /ext command for this link. Logins and proxies are never included."""
+    command = f"/ext {shlex.quote(menu['url'])} -f {shlex.quote(menu['title'])}"
+    if menu.get("cover"):
+        command += f" --img {shlex.quote(menu['cover'])}"
+    return command
+
+
 async def show_menu(message, info, url, username=None, password=None, file_name=None):
     """Return False when there is no resolution to choose from."""
     videos, audios, subs = parse_tracks(info)
@@ -116,7 +138,7 @@ async def show_menu(message, info, url, username=None, password=None, file_name=
         return False
     title = (file_name or info.get("title") or "video").strip()
     menu = dict(user=message.from_user.id, url=url, username=username, password=password,
-                title=title, videos=videos, audios=audios, subs=subs,
+                title=title, cover=info.get("thumbnail"), more=False, videos=videos, audios=audios, subs=subs,
                 v=set(), a=set(), t=set(), view="main")
     sent = await message.reply_text(
         f"<b>{html.escape(title[:200])}</b>\n\nChoose quality, then tap Download. "
@@ -225,6 +247,9 @@ async def download_jobs(bot, query, menu, key):
 
 
 async def handle(bot, query):
+    if query.data == "s:hide":
+        await query.answer()
+        return await query.message.delete()
     key = task_key(query.message)
     menu = MENUS.get(key)
     if not menu:
@@ -254,11 +279,32 @@ async def handle(bot, query):
         await query.answer()
         reply = await query.message.reply_text("...")
         return await OpenSettings(reply)
-    elif action == "ext":
+    elif action == "clear":
+        menu["v"], menu["a"], menu["t"] = set(), set(), set()
+    elif action == "more":
+        menu["more"] = not menu["more"]
+    elif action == "command":
         await query.answer()
-        lines = [f"{f['format_id']}: {video_label(f)}" for f in menu["videos"]]
-        lines += [f"{f['format_id']}: {audio_label(f)}" for f in menu["audios"]]
-        return await query.message.reply_text("\n".join(lines)[:4000])
+        command = full_command(menu)
+        buttons = [button("❌ Close", "s:hide", RED)]
+        if len(command) <= 256:
+            buttons.insert(0, InlineKeyboardButton("📋 Copy", copy_text=CopyTextButton(command)))
+        return await query.message.reply_text(
+            "📋 <b>FULL /ext COMMAND</b>\n\n"
+            f"<blockquote expandable><code>{html.escape(command[:3500])}</code></blockquote>",
+            parse_mode=enums.ParseMode.HTML, reply_markup=InlineKeyboardMarkup([buttons]))
+    elif action == "title":
+        await query.answer()
+        return await query.message.reply_text(
+            f"<code>{html.escape(menu['title'][:1000])}</code>", parse_mode=enums.ParseMode.HTML)
+    elif action == "cover":
+        if not menu.get("cover"):
+            return await query.answer("No cover found.", show_alert=True)
+        await query.answer()
+        try:
+            return await query.message.reply_photo(menu["cover"])
+        except errors.RPCError:
+            return await query.message.reply_text(menu["cover"])
     elif action == "go":
         count = len(menu["v"]) or len(menu["a"])
         if not count:
@@ -288,3 +334,62 @@ async def handle(bot, query):
 async def selector_callback(bot, query):
     await handle(bot, query)
     query.stop_propagation()
+
+
+def parse_ext(text):
+    """Return (url, file_name, cover) from an /ext command."""
+    parts = shlex.split(text)[1:]
+    url = file_name = cover = None
+    while parts:
+        part = parts.pop(0)
+        if part == "-f" and parts:
+            file_name = parts.pop(0)
+        elif part == "--img" and parts:
+            cover = parts.pop(0)
+        elif url is None and part.startswith(("http://", "https://")):
+            url = part
+        else:
+            raise ValueError(part)
+    if not url:
+        raise ValueError("missing URL")
+    return url, file_name, cover
+
+
+async def run_ext(bot, message):
+    await AddUser(bot, message)
+    if await handle_force_subscribe(bot, message) == 400:
+        return
+    user_id = message.from_user.id
+    if (Config.TRUE_OR_FALSE and user_id != Config.OWNER_ID
+            and not await check_verification(bot, user_id)):
+        return await message.reply_text("Please verify first by sending a normal link.")
+    try:
+        url, file_name, cover = parse_ext(message.text)
+    except ValueError:
+        return await message.reply_text("Usage: /ext 'URL' -f 'File name' --img 'Image URL'")
+    if not await is_public_url(url):
+        return await message.reply_text("Invalid or unsupported URL.")
+
+    status = await message.reply_text("Processing your link ⌛", quote=True)
+    command = ["yt-dlp", "--no-warnings", "--no-playlist", "--js-runtimes", "deno",
+               "--remote-components", "ejs:github", "-j"]
+    if Config.HTTP_PROXY:
+        command += ["--proxy", Config.HTTP_PROXY]
+    if os.path.exists(COOKIES_FILE):
+        command += ["--cookies", COOKIES_FILE]
+    code, output, error = await run_command(command + ["--", url], timeout=300)
+    if code != 0 or not output:
+        return await status.edit_text(f"Could not read the link:\n{error[-1500:]}")
+    info = json.loads(output.split("\n")[0])
+    if cover and await is_public_url(cover):
+        info["thumbnail"] = cover
+    if await show_menu(message, info, url, file_name=file_name):
+        await status.delete()
+    else:
+        await status.edit_text("No video qualities found for this link.")
+
+
+@Client.on_message(filters.private & filters.command("ext"), group=-1)
+async def ext_command(bot, message):
+    await run_ext(bot, message)
+    message.stop_propagation()
