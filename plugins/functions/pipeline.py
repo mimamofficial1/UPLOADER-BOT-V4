@@ -161,12 +161,14 @@ async def send_one(bot, update, path, caption, send_type, options, start):
     return await status.reply_document(document=path, thumb=thumb, **text, **common)
 
 
-async def deliver(bot, update, path, description, send_type, key):
+async def deliver(bot, update, path, description, send_type, key, release=False):
     """Process a downloaded file according to the user's settings and send it."""
     user_id = update.from_user.id
     options = await db.get_user_data(user_id) or {}
     folder = os.path.dirname(path)
 
+    if release:  # the filename cleaner would turn the dots into spaces
+        options = {**options, "cleaner": False}
     cleaned = os.path.join(folder, clean_name(os.path.basename(path), options))
     if cleaned != path:
         os.replace(path, cleaned)
@@ -196,7 +198,8 @@ async def deliver(bot, update, path, description, send_type, key):
                     protect_content=bool(options.get("no_forward")),
                     has_spoiler=bool(options.get("spoiler")))
 
-        caption = build_caption(options.get("caption"), item, description)
+        default = html.escape(os.path.basename(item)) if release else description
+        caption = build_caption(options.get("caption"), item, default)
         sent = await send_one(bot, update, item, caption, send_type, options, time.time())
         if sent is None:  # upload was cancelled
             return
