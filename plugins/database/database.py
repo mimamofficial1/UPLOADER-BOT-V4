@@ -67,6 +67,16 @@ class Database:
         user = await self.col.find_one({'id': int(id)})
         return user.get('caption', None)
 
+    async def set_option(self, id, name, value):
+        await self.col.update_one({'id': int(id)}, {'$set': {name: value}})
+
+    async def reset_options(self, id):
+        keys = ["screenshots", "sample", "spoiler", "no_forward", "cleaner",
+                "caption_up", "unzip", "caption", "metadata", "blocklist", "dumps"]
+        await self.col.update_one(
+            {'id': int(id)},
+            {'$unset': {key: "" for key in keys}, '$set': {'upload_as_doc': False}})
+
     async def get_user_data(self, id) -> dict:
         user = await self.col.find_one({'id': int(id)})
         return user or None
