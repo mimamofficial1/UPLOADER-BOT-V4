@@ -121,7 +121,6 @@ async def cult_small_video(video_file, output_directory, start_time, end_time):
     else:
         return None
 
-# ©️ LISA-KOREA | @LISA_FAN_LK | NT_BOT_CHANNEL
 async def generate_screen_shots(
     video_file,
     output_directory,
