@@ -14,6 +14,7 @@ from plugins.cookies import COOKIES_FILE
 from plugins.functions.display_progress import humanbytes
 from plugins.functions.pipeline import deliver
 from plugins.functions.ran_text import random_char
+from plugins.functions.release import release_rename
 from plugins.functions.forcesub import handle_force_subscribe
 from plugins.functions.safety import CANCELLED, is_public_url, run_command, safe_filename, task_key
 from plugins.functions.verify import check_verification
@@ -138,7 +139,9 @@ async def show_menu(message, info, url, username=None, password=None, file_name=
         return False
     title = (file_name or info.get("title") or "video").strip()
     menu = dict(user=message.from_user.id, url=url, username=username, password=password,
-                title=title, cover=info.get("thumbnail"), more=False, videos=videos, audios=audios, subs=subs,
+                title=title, cover=info.get("thumbnail"),
+                language=info.get("language"),
+                source="YT" if str(info.get("extractor", "")).startswith("youtube") else "WEB", more=False, videos=videos, audios=audios, subs=subs,
                 v=set(), a=set(), t=set(), view="main")
     sent = await message.reply_text(
         f"<b>{html.escape(title[:200])}</b>\n\nChoose quality, then tap Download. "
@@ -230,8 +233,12 @@ async def download_jobs(bot, query, menu, key):
             if os.path.getsize(path) > Config.TG_MAX_FILE_SIZE:
                 failed.append(f"{label}: larger than the upload limit")
                 continue
+            if video:
+                path = await release_rename(
+                    path, menu["title"], video["height"], menu.get("source", "WEB"),
+                    menu.get("language"))
             await deliver(bot, query, path, html.escape(menu["title"][:900]),
-                          "auto" if video else "audio", key)
+                          "auto" if video else "audio", key, release=bool(video))
         except Exception as error:
             logger.exception("Job failed")
             failed.append(f"{label}: {error}")
