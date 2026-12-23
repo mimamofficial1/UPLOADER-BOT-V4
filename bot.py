@@ -1,6 +1,3 @@
-# ©️ LISA-KOREA | @LISA_FAN_LK | NT_BOT_CHANNEL | @NT_BOTS_SUPPORT | LISA-KOREA/UPLOADER-BOT-V4
-# [⚠️ Do not change this repo link ⚠️] :- https://github.com/LISA-KOREA/UPLOADER-BOT-V4
-
 import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -51,7 +48,7 @@ if __name__ == "__main__":
     print("🧠  Do NOT expose your BOT_TOKEN, API_ID, API_HASH, or cookies.txt.")
     print("💡  Always use Heroku Config Vars or a private .env file to store secrets.")
     print("🔒  Never commit sensitive data to your fork — anyone can steal it!")
-    print("📢  Support: @NT_BOTS_SUPPORT")
+    print("📢  Support: @MRN_CONTACT_BOT")
     print("=" * 60 + "\n")
 
 
@@ -74,7 +71,7 @@ if __name__ == "__main__":
 
     async def _boot(app):
         await premium.start()
-        print("🎊 I AM ALIVE 🎊  • Support @NT_BOTS_SUPPORT")
+        print("🎊 I AM ALIVE 🎊  • Support @MRN_CONTACT_BOT")
 
     async def _shutdown(app):
         await premium.stop()
