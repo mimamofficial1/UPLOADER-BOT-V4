@@ -12,6 +12,7 @@ from datetime import datetime
 from plugins.config import Config
 from plugins.script import Translation
 from plugins.thumbnail import *
+from plugins.functions.pipeline import deliver
 from plugins.database.database import db
 from plugins.functions.safety import CANCELLED, is_public_url, safe_filename, task_key
 from plugins.functions.ran_text import random_char
@@ -159,90 +160,16 @@ async def ddl_call_back(bot, update):
         return False
 
     await update.message.edit_caption(
-        caption=Translation.UPLOAD_START,
-        parse_mode=enums.ParseMode.HTML
+        caption=Translation.UPLOAD_START.format(custom_file_name)
     )
 
-    start_time = time.time()
-    thumbnail = None
-
     try:
-        if tg_send_type == "audio":
-            duration = await Mdata03(download_directory)
-            thumbnail = await Gthumb01(bot, update)
-            await update.message.reply_audio(
-                audio=download_directory,
-                caption=description,
-                parse_mode=enums.ParseMode.HTML,
-                duration=duration,
-                thumb=thumbnail,
-                progress=progress_for_pyrogram,
-                progress_args=(
-                    Translation.UPLOAD_START,
-                    update.message,
-                    start_time
-                )
-            )
-
-        elif tg_send_type == "vm":
-            width, duration = await Mdata02(download_directory)
-            thumbnail = await Gthumb02(bot, update, duration, download_directory)
-            await update.message.reply_video_note(
-                video_note=download_directory,
-                duration=duration,
-                length=width,
-                thumb=thumbnail,
-                progress=progress_for_pyrogram,
-                progress_args=(
-                    Translation.UPLOAD_START,
-                    update.message,
-                    start_time
-                )
-            )
-
-        else:
-            if (await db.get_upload_as_doc(update.from_user.id)) is False:
-                thumbnail = await Gthumb01(bot, update)
-                await update.message.reply_document(
-                    document=download_directory,
-                    thumb=thumbnail,
-                    caption=description,
-                    parse_mode=enums.ParseMode.HTML,
-                    progress=progress_for_pyrogram,
-                    progress_args=(
-                        Translation.UPLOAD_START,
-                        update.message,
-                        start_time
-                    )
-                )
-            else:
-                width, height, duration = await Mdata01(download_directory)
-                thumbnail = await Gthumb02(bot, update, duration, download_directory)
-                await update.message.reply_video(
-                    video=download_directory,
-                    caption=description,
-                    duration=duration,
-                    width=width,
-                    height=height,
-                    supports_streaming=True,
-                    parse_mode=enums.ParseMode.HTML,
-                    thumb=thumbnail,
-                    progress=progress_for_pyrogram,
-                    progress_args=(
-                        Translation.UPLOAD_START,
-                        update.message,
-                        start_time
-                    )
-                )
-
-        logger.info("✅ Upload completed successfully")
-
+        await deliver(bot, update, download_directory, description, tg_send_type, key)
     except Exception as e:
         logger.error(f"Upload failed: {e}")
-        await update.message.edit_caption(
-            caption=f"Upload Error: {e}",
-            parse_mode=enums.ParseMode.HTML
-        )
+        shutil.rmtree(tmp_directory_for_each_user, ignore_errors=True)
+        await update.message.edit_caption(caption=f"Upload Error: {e}")
+        return False
 
     if key in CANCELLED:
         CANCELLED.discard(key)
@@ -252,17 +179,7 @@ async def ddl_call_back(bot, update):
 
     end_two = datetime.now()
     time_taken_for_upload = (end_two - end_one).seconds
-
-    try:
-        shutil.rmtree(tmp_directory_for_each_user, ignore_errors=True)
-    except Exception as e:
-        logger.error(f"Error removing downloaded file: {e}")
-
-    if thumbnail and os.path.exists(thumbnail):
-        try:
-            os.remove(thumbnail)
-        except Exception as e:
-            logger.error(f"Error removing thumbnail: {e}")
+    shutil.rmtree(tmp_directory_for_each_user, ignore_errors=True)
 
     await update.message.edit_caption(
         caption=Translation.AFTER_SUCCESSFUL_UPLOAD_MSG_WITH_TS.format(

@@ -29,6 +29,7 @@ from pyrogram.errors import UserNotParticipant
 from plugins.functions.ran_text import random_char
 from plugins.database.database import db
 from plugins.database.add import AddUser
+from plugins.selector import show_menu
 from pyrogram.types import Thumbnail
 from plugins.cookies import COOKIES_FILE as cookies_file
 
@@ -186,6 +187,10 @@ async def echo(bot, update):
         if "\n" in x_reponse:
             x_reponse, _ = x_reponse.split("\n")
         response_json = json.loads(x_reponse)
+        if await show_menu(update, response_json, url, youtube_dl_username,
+                           youtube_dl_password, file_name):
+            await chk.delete()
+            return
         randem = random_char(5)
         save_ytdl_json_path = Config.DOWNLOAD_LOCATION + \
             "/" + str(update.from_user.id) + f'{randem}' + ".json"

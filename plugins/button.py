@@ -1,6 +1,7 @@
 # ©️ LISA-KOREA | @LISA_FAN_LK | NT_BOT_CHANNEL
 import logging
 import asyncio
+import html
 import json
 import os
 import shutil
@@ -11,6 +12,7 @@ from pyrogram.types import InputMediaPhoto, InlineKeyboardMarkup, InlineKeyboard
 from plugins.config import Config
 from plugins.script import Translation
 from plugins.thumbnail import *
+from plugins.functions.pipeline import deliver
 from plugins.functions.display_progress import progress_for_pyrogram, humanbytes
 from plugins.database.database import db
 from PIL import Image
@@ -103,7 +105,7 @@ async def youtube_dl_call_back(bot, update):
 
     description = Translation.CUSTOM_CAPTION_UL_FILE
     if "fulltitle" in response_json:
-        description = response_json["fulltitle"][0:1021]
+        description = html.escape(response_json["fulltitle"][0:900])
 
     tmp_directory_for_each_user = os.path.join(
         Config.DOWNLOAD_LOCATION, f"{update.from_user.id}{random1}"
@@ -134,7 +136,7 @@ async def youtube_dl_call_back(bot, update):
             "--embed-subs",
             "--js-runtimes", "deno",
             "--remote-components", "ejs:github",
-            "-f", f"{youtube_dl_format}/bestvideo+bestaudio/best",
+            "-f", f"{youtube_dl_format}+bestaudio[ext=m4a]/{youtube_dl_format}+bestaudio/{youtube_dl_format}/best",
             "--hls-prefer-ffmpeg",
             youtube_dl_url,
             "-o", download_directory
@@ -220,83 +222,14 @@ async def youtube_dl_call_back(bot, update):
     await update.message.edit_caption(
         caption=Translation.UPLOAD_START.format(custom_file_name)
     )
-    start_time = time.time()
-    thumbnail = None 
-
 
     try:
-        if tg_send_type == "audio":
-            duration = await Mdata03(download_directory)
-            thumbnail = await Gthumb01(bot, update)
-            await update.message.reply_audio(
-                audio=download_directory,
-                caption=description,
-                duration=duration,
-                thumb=thumbnail,
-                progress=progress_for_pyrogram,
-                progress_args=(
-                    Translation.UPLOAD_START,
-                    update.message,
-                    start_time
-                )
-            )
-
-        elif tg_send_type == "vm":
-            width, duration = await Mdata02(download_directory)
-            thumbnail = await Gthumb02(bot, update, duration, download_directory)
-            await update.message.reply_video_note(
-                video_note=download_directory,
-                duration=duration,
-                length=width,
-                thumb=thumbnail,
-                progress=progress_for_pyrogram,
-                progress_args=(
-                    Translation.UPLOAD_START,
-                    update.message,
-                    start_time
-                )
-            )
-
-        else:
-            if not await db.get_upload_as_doc(update.from_user.id):
-                thumbnail = await Gthumb01(bot, update)
-                await update.message.reply_document(
-                    document=download_directory,
-                    thumb=thumbnail,
-                    caption=description,
-                    progress=progress_for_pyrogram,
-                    progress_args=(
-                        Translation.UPLOAD_START,
-                        update.message,
-                        start_time
-                    )
-                )
-            else:
-                width, height, duration = await Mdata01(download_directory)
-                thumbnail = await Gthumb02(bot, update, duration, download_directory)
-                await update.message.reply_video(
-                    video=download_directory,
-                    caption=description,
-                    duration=duration,
-                    width=width,
-                    height=height,
-                    supports_streaming=True,
-                    thumb=thumbnail,
-                    progress=progress_for_pyrogram,
-                    progress_args=(
-                        Translation.UPLOAD_START,
-                        update.message,
-                        start_time
-                    )
-                )
-
-        logger.info("✅ " + custom_file_name)
-
+        await deliver(bot, update, download_directory, description, tg_send_type, key)
     except Exception as e:
         logger.error(f"Upload failed: {e}")
-        await update.message.edit_caption(
-            caption=f"Upload Error: {e}"
-        )
+        shutil.rmtree(tmp_directory_for_each_user, ignore_errors=True)
+        await update.message.edit_caption(caption=f"Upload Error: {e}")
+        return False
 
     if key in CANCELLED:
         CANCELLED.discard(key)
@@ -306,17 +239,7 @@ async def youtube_dl_call_back(bot, update):
 
     end_two = datetime.now()
     time_taken_for_upload = (end_two - end_one).seconds
-
-    try:
-        shutil.rmtree(tmp_directory_for_each_user)
-    except Exception as e:
-        logger.error(f"Error removing temp directory: {e}")
-
-    if thumbnail and os.path.exists(thumbnail):
-        try:
-            os.remove(thumbnail)
-        except Exception as e:
-            logger.error(f"Error removing thumbnail: {e}")
+    shutil.rmtree(tmp_directory_for_each_user, ignore_errors=True)
 
     await update.message.edit_caption(
         caption=Translation.AFTER_SUCCESSFUL_UPLOAD_MSG_WITH_TS.format(
