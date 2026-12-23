@@ -118,6 +118,8 @@ async def youtube_dl_call_back(bot, update):
         command_to_exec = [
             "yt-dlp",
             "-c",
+            "--concurrent-fragments", "8", "--downloader", "aria2c",
+            "--downloader-args", "aria2c:-x8 -s8 -k1M",
             "--max-filesize", str(Config.TG_MAX_FILE_SIZE),
             "--bidi-workaround",
             "--extract-audio",
@@ -132,6 +134,8 @@ async def youtube_dl_call_back(bot, update):
         command_to_exec = [
             "yt-dlp",
             "-c",
+            "--concurrent-fragments", "8", "--downloader", "aria2c",
+            "--downloader-args", "aria2c:-x8 -s8 -k1M",
             "--max-filesize", str(Config.TG_MAX_FILE_SIZE),
             "--embed-subs",
             "--js-runtimes", "deno",

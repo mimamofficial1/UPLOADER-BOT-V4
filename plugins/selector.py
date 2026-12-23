@@ -156,7 +156,8 @@ async def show_menu(message, info, url, username=None, password=None, file_name=
 def build_command(menu, video, output):
     """yt-dlp command for one video format, or one audio format if video is None."""
     audios = [menu["audios"][i] for i in sorted(menu["a"])]
-    command = ["yt-dlp", "--no-warnings", "--no-playlist",
+    command = ["yt-dlp", "--concurrent-fragments", "8", "--downloader", "aria2c",
+            "--downloader-args", "aria2c:-x8 -s8 -k1M", "--no-warnings", "--no-playlist",
                "--js-runtimes", "deno", "--remote-components", "ejs:github",
                "--max-filesize", str(Config.TG_MAX_FILE_SIZE), "-o", output]
     if video is None:
@@ -295,7 +296,7 @@ async def handle(bot, query):
         command = full_command(menu)
         buttons = [button("❌ Close", "s:hide", RED)]
         if len(command) <= 256:
-            buttons.insert(0, InlineKeyboardButton("📋 Copy", copy_text=CopyTextButton(command)))
+            buttons.insert(0, InlineKeyboardButton("📋 Copy", copy_text=CopyTextButton(text=command)))
         return await query.message.reply_text(
             "📋 <b>FULL /ext COMMAND</b>\n\n"
             f"<blockquote expandable><code>{html.escape(command[:3500])}</code></blockquote>",
@@ -378,7 +379,8 @@ async def run_ext(bot, message):
         return await message.reply_text("Invalid or unsupported URL.")
 
     status = await message.reply_text("Processing your link ⌛", quote=True)
-    command = ["yt-dlp", "--no-warnings", "--no-playlist", "--js-runtimes", "deno",
+    command = ["yt-dlp", "--concurrent-fragments", "8", "--downloader", "aria2c",
+            "--downloader-args", "aria2c:-x8 -s8 -k1M", "--no-warnings", "--no-playlist", "--js-runtimes", "deno",
                "--remote-components", "ejs:github", "-j"]
     if Config.HTTP_PROXY:
         command += ["--proxy", Config.HTTP_PROXY]
