@@ -1,3 +1,4 @@
+
 import os
 import time
 import random
@@ -14,7 +15,7 @@ from pyrogram import filters
 from pyrogram import enums
 from pyrogram import Client
 from plugins.peerfix import ensure_peer
-from plugins.functions.safety import is_public_url, run_command
+from plugins.functions.safety import is_public_url, rewrite_known_host, run_command
 from plugins.functions.verify import verify_user, check_token, check_verification, get_token
 from plugins.functions.forcesub import handle_force_subscribe
 from plugins.functions.display_progress import humanbytes
@@ -118,6 +119,7 @@ async def echo(bot, update):
                 url = url[o:o + l]
 
     url = (url or "").strip()
+    url = rewrite_known_host(url)
     if not await is_public_url(url):
         await update.reply_text("Invalid or unsupported URL. Send a public http/https link.", quote=True)
         return

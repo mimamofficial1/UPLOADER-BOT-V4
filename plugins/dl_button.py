@@ -247,20 +247,16 @@ File Size: {}""".format(url, humanbytes(total_length) if total_length else "Unkn
                 if total_length > 0 and (round(diff % 5.00) == 0 or downloaded >= total_length):
                     percentage = downloaded * 100 / total_length
                     speed = downloaded / diff if diff > 0 else 0
-                    elapsed_time = round(diff) * 1000
                     time_to_completion = round((total_length - downloaded) / speed) * 1000 if speed > 0 else 0
-                    estimated_total_time = elapsed_time + time_to_completion
+                    filled = int(percentage // 10)
+                    bar = "■" * filled + "░" * (10 - filled)
 
                     try:
-                        current_message = """**Download Status**
-URL: {}
-File Size: {}
-Downloaded: {}
-ETA: {}""".format(
-                            url,
+                        current_message = Translation.PROGRESS.format(
+                            "Downloading", round(percentage, 1), bar,
+                            humanbytes(speed), humanbytes(downloaded),
                             humanbytes(total_length),
-                            humanbytes(downloaded),
-                            TimeFormatter(estimated_total_time)
+                            TimeFormatter(time_to_completion) or "0 s",
                         )
                         if current_message != display_message:
                             await bot.edit_message_text(

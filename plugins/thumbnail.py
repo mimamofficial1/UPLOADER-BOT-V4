@@ -1,6 +1,9 @@
+
+
+
+
 import logging
 import os
-import random
 from pathlib import Path
 
 from PIL import Image
@@ -105,10 +108,13 @@ async def Gthumb02(bot: Client, update: Message, duration: int, download_directo
         return await bot.download_media(message=db_thumb, file_name=str(thumb_path))
 
     if duration > 1:
+        # A fixed point (not random) so every quality of the same video
+        # (same duration) gets the same thumbnail instead of a different,
+        # mismatched frame each time.
         return await take_screen_shot(
             download_directory,
             os.path.dirname(download_directory),
-            random.randint(0, duration - 1)
+            min(duration - 1, max(1, duration // 3))
         )
     return None
 

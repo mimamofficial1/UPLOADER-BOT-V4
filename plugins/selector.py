@@ -4,7 +4,9 @@ import json
 import logging
 import os
 import shlex
+import re
 import shutil
+import time
 
 from pyrogram import Client, enums, errors, filters
 from pyrogram.types import CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
@@ -156,7 +158,7 @@ async def show_menu(message, info, url, username=None, password=None, file_name=
 def build_command(menu, video, output):
     """yt-dlp command for one video format, or one audio format if video is None."""
     audios = [menu["audios"][i] for i in sorted(menu["a"])]
-    command = ["yt-dlp", "--concurrent-fragments", "8", "--downloader", "aria2c",
+    command = ["yt-dlp", "--newline", "--concurrent-fragments", "8", "--downloader", "aria2c",
             "--downloader-args", "aria2c:-x8 -s8 -k1M", "--no-warnings", "--no-playlist",
                "--js-runtimes", "deno", "--remote-components", "ejs:github",
                "--max-filesize", str(Config.TG_MAX_FILE_SIZE), "-o", output]
@@ -187,6 +189,42 @@ def build_command(menu, video, output):
     if os.path.exists(COOKIES_FILE):
         command += ["--cookies", COOKIES_FILE]
     return command + ["--", menu["url"]]
+
+
+YTDLP_PROGRESS = re.compile(
+    r"\[download\]\s+(\d+\.?\d*)%.*?of\s+~?\s*([\d.]+\s*\wi?B).*?at\s+([\d.]+\s*\wi?B/s|Unknown speed)"
+)
+
+
+def progress_reporter(message, key, min_interval=4):
+    """Returns an on_line callback that edits `message` with the bracket
+    progress bar whenever yt-dlp prints a new [download] percentage line."""
+    state = {"last": 0.0}
+
+    async def on_line(line):
+        match = YTDLP_PROGRESS.search(line)
+        if not match or key in CANCELLED:
+            return
+        now = time.time()
+        if now - state["last"] < min_interval:
+            return
+        state["last"] = now
+        percent = float(match.group(1))
+        filled = int(percent // 10)
+        bar = "■" * filled + "░" * (10 - filled)
+        speed = match.group(3)
+        text = (
+            f"**Downloading:** {percent:.1f}%\n\n[{bar}]\n\n"
+            f"➪🚀Speed: {speed}\n➪📁Size: {match.group(2)}"
+        )
+        try:
+            await message.edit_text(
+                text, reply_markup=InlineKeyboardMarkup(
+                    [[button("⛔ Cancel", f"cancel_download+{key}", RED)]]))
+        except Exception:
+            pass
+
+    return on_line
 
 
 async def set_status(message, text, key=None):
@@ -221,7 +259,8 @@ async def download_jobs(bot, query, menu, key):
                 menu["job_audio"] = audio["format_id"]
             output = os.path.join(folder, f"{stem}_{tag}.%(ext)s")
             code, _, error = await run_command(
-                build_command(menu, video, output), key, Config.PROCESS_MAX_TIMEOUT)
+                build_command(menu, video, output), key, Config.PROCESS_MAX_TIMEOUT,
+                on_line=progress_reporter(query.message, key))
             if key in CANCELLED:
                 break
             files = [os.path.join(folder, f) for f in os.listdir(folder)
