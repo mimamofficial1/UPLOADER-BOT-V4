@@ -15,7 +15,6 @@ from plugins import premium
 from plugins.database.database import db
 from plugins.functions.display_progress import progress_for_pyrogram, humanbytes
 from plugins.functions.safety import CANCELLED, run_command, safe_filename
-from plugins.script import Translation
 from plugins.thumbnail import Gthumb01, Gthumb02, extract_media_info
 
 logger = logging.getLogger(__name__)
@@ -133,10 +132,7 @@ async def send_one(bot, update, path, caption, send_type, options, start):
     common = dict(
         protect_content=bool(options.get("no_forward")),
         progress=progress_for_pyrogram,
-        progress_args=(
-            Translation.UPLOAD_START.format(html.escape(os.path.basename(path))),
-            status, start,
-        ),
+        progress_args=("Upload Status", status, start),
     )
     text = dict(
         caption=caption,

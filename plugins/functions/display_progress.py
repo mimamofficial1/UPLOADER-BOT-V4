@@ -1,64 +1,49 @@
-
 import math
 import time
-from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
-from plugins.script import Translation
-from pyrogram import enums 
+
+from pyrogram import enums
+from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
 from plugins.functions.safety import CANCELLED, task_key
+from plugins.script import Translation
 
 
-
-
-async def progress_for_pyrogram(current, total, ud_type, message, start):
+async def progress_for_pyrogram(current, total, label, message, start):
+    """label is a short word: "Downloading" or "Upload Status"."""
     key = task_key(message)
     if key in CANCELLED:
         message._client.stop_transmission()
     now = time.time()
     diff = now - start
-    if total and diff > 0 and (round(diff % 10.00) == 0 or current == total):
-        percentage = current * 100 / total
-        speed = current / diff
-        elapsed_time = round(diff) * 1000
-        time_to_completion = round((total - current) / speed) * 1000
-        estimated_total_time = elapsed_time + time_to_completion
+    if not (total and diff > 0 and (round(diff % 10.00) == 0 or current == total)):
+        return
 
-        elapsed_time = TimeFormatter(milliseconds=elapsed_time)
-        estimated_total_time = TimeFormatter(milliseconds=estimated_total_time)
+    percentage = current * 100 / total
+    speed = current / diff
+    time_left = TimeFormatter(round((total - current) / speed) * 1000) if speed else "0 s"
+    filled = math.floor(percentage / 10)
+    bar = "■" * filled + "░" * (10 - filled)
 
-        progress = "┏━━━━✦[{0}{1}]✦━━━━".format(
-            ''.join(["▣" for i in range(math.floor(percentage / 10))]),
-            ''.join(["▢" for i in range(10 - math.floor(percentage / 10))])
+    text = Translation.PROGRESS.format(
+        label, round(percentage, 1), bar,
+        humanbytes(speed), humanbytes(current), humanbytes(total),
+        time_left or "0 s",
+    )
+    try:
+        await message.edit(
+            text=text,
+            parse_mode=enums.ParseMode.MARKDOWN,
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(
+                "⛔ Cancel", callback_data=f"cancel_download+{key}",
+                style=enums.ButtonStyle.DANGER,
+            )]]),
         )
-
-        tmp = progress + Translation.PROGRESS.format(
-            round(percentage, 2),
-            humanbytes(current),
-            humanbytes(total),
-            humanbytes(speed),
-            estimated_total_time if estimated_total_time != '' else "0 s"
-        )
-        try:
-            await message.edit(
-              text= Translation.PROGRES.format(
-              ud_type,
-              tmp
-                ),
-                parse_mode=enums.ParseMode.MARKDOWN,
-                reply_markup=InlineKeyboardMarkup(
-                    [
-                        [ 
-                        InlineKeyboardButton('⛔ Cancel', callback_data=f"cancel_download+{key}", style=enums.ButtonStyle.DANGER)
-                       ]
-                   ]
-                 )
-            )
-        except:
-            pass
+    except Exception:
+        pass
 
 
 def humanbytes(size):
     # https://stackoverflow.com/a/49361727/4723940
-    # 2**10 = 1024
     if not size:
         return ""
     power = 2 ** 10
